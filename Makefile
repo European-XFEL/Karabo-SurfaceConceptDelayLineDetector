@@ -1,9 +1,4 @@
-# This file is intended to be used together with Karabo:
-#
-# http://www.karabo.eu
-#
-# IF YOU REQUIRE ANY LICENSING AND COPYRIGHT TERMS, PLEASE ADD THEM HERE.
-# Karabo itself is licensed under the terms of the MPL 2.0 license.
+# Copyright (C) European XFEL GmbH Schenefeld. All rights reserved.
 # Makefile to fool "karabo install" into building and installing the device
 # using CMake.
 

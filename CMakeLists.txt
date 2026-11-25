@@ -1,9 +1,4 @@
-# This file is intended to be used together with Karabo:
-#
-# http://www.karabo.eu
-#
-# IF YOU REQUIRE ANY LICENSING AND COPYRIGHT TERMS, PLEASE ADD THEM HERE.
-# Karabo itself is licensed under the terms of the MPL 2.0 license.
+# Copyright (C) European XFEL GmbH Schenefeld. All rights reserved.
 # To disable building of tests, please set the cache variable BUILD_TESTS to
 # 0 from the cmake configuration command-line. The default is to BUILD_TESTS.
 
@@ -25,20 +20,47 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 if (NOT DEFINED ENV{KARABO} OR NOT EXISTS $ENV{KARABO})
-  message(
-      FATAL_ERROR
-      "KARABO environment variable not set and no Karabo installation found."
-  )
+  # KARABO env var not defined or invalid - try to infer the directory of a
+  # Karabo installation.
+  include("${CMAKE_SOURCE_DIR}/cmake/infer_karabo_env.cmake")
+  inferKaraboEnv()
+  if (KARABO_ENV_VAR_SET)
+      message(STATUS "Karabo installation found at '$ENV{KARABO}'.")
+      message(STATUS "It will be used during the CMake configuration phase.")
+  else()
+      message(
+          FATAL_ERROR
+          "KARABO environment variable not set and no Karabo installation found."
+      )
+  endif()
 endif()
+
+set(CMAKE_PREFIX_PATH
+    ${CMAKE_PREFIX_PATH} $ENV{KARABO} $ENV{KARABO}/extern)
 
 find_package(PkgConfig)
 set(PKG_CONFIG_ARGN "--define-variable=KARABO=$ENV{KARABO}")
 set(ENV{PKG_CONFIG_PATH} "$ENV{KARABO}/lib:$ENV{PKG_CONFIG_PATH}")
 pkg_check_modules(karabo IMPORTED_TARGET karaboDependencies>=1.0)
 
-# if karaboDependencies.pc is found in the Karabo installation
-# pkg_check_modules() creates an CMake imported target for it
-set(KARABO_LIB_TARGET_NAME "PkgConfig::karabo")
+if (karabo_FOUND)
+    # if karaboDependencies.pc is found in the Karabo installation
+    # pkg_check_modules() creates an CMake imported target for it
+    set(KARABO_LIB_TARGET_NAME "PkgConfig::karabo")
+    find_library(KARABO_LIB karabo PATHS $ENV{KARABO}/lib)
+
+    set_target_properties(${KARABO_LIB_TARGET_NAME} PROPERTIES
+        INTERFACE_COMPILE_DEFINITIONS "__SO__"
+        INTERFACE_COMPILE_OPTIONS "-Wfatal-errors;-Wno-unused-local-typedefs;-Wno-deprecated-declarations;-Wall"
+        INTERFACE_INCLUDE_DIRECTORIES "$ENV{KARABO}/include;$ENV{KARABO}/extern/include"
+        INTERFACE_LINK_DIRECTORIES "$ENV{KARABO}/lib;$ENV{KARABO}/extern/lib"
+    )
+else()
+     # If using pkg-config fails,
+     # fallback to the version shipped with the device
+     include(cmake/import_karabo_lib.cmake)
+     importKaraboLib()
+endif()
 
 if(NOT DEFINED KARABO_LIB_TARGET_NAME)
     message(FATAL_ERROR
@@ -50,5 +72,9 @@ endif()
 # The setting below is overridden by any previously set value (e.g. defined by
 # the user in the command line).
 set(BUILD_TESTS ON CACHE BOOL "Should build unit tests?")
+
+if (BUILD_TESTS)
+    enable_testing()
+endif()
 
 add_subdirectory (src ${CMAKE_BINARY_DIR}/${CMAKE_PROJECT_NAME})

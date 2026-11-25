@@ -1,20 +1,10 @@
 /*
- * Author: karpicsi
- *
- * Created on November 23, 2026, 08:21 AM
- * from template 'minimal cpp' of Karabo 3.0.13
- *
- * This file is intended to be used together with Karabo:
- *
- * http://www.karabo.eu
- *
- * IF YOU REQUIRE ANY LICENSING AND COPYRIGHT TERMS, PLEASE ADD THEM HERE.
- * Karabo itself is licensed under the terms of the MPL 2.0 license.
+ * Copyright (c) European XFEL GmbH Schenefeld. All rights reserved.
  */
 
 #include <gtest/gtest.h>
 
-#include <memory>
+#include <chrono>
 #include <thread>
 #include <utility>
 
@@ -25,6 +15,7 @@
 #define TEST_DEVICE_ID "testSurfaceConceptDelayLineDetector"
 
 using namespace ::testing;
+
 
 /**
  * @brief Test fixture for the SurfaceConceptDelayLineDetector device class.
@@ -43,52 +34,44 @@ class SurfaceConceptDelayLineDetectorDefaultCfg : public KaraboDeviceFixture {
          * to the devCfg hash here
          */
 
-        karabo::data::Hash devCfg;
+        karabo::data::Hash devCfg("deviceId", TEST_DEVICE_ID,
+                                  "configType", "Simulation",
+                                  "exposureTime", 1000,
+                                  "numMeasurements", 10,
+                                  "continuousMode", false,
+                                  "pipeSettings", std::vector<karabo::data::Hash>{
+                karabo::data::Hash(
+                    "name", "xy", "type", "XY", "pixelDepth", "BS32", "modulo", 0, "channel", -1, "xyOffset",
+                    std::vector<int>{0, 0}, "xySize", std::vector<unsigned int>{494, 494},
+                    "tOffset", 0.0, "tSize", 10.0, "binningX", 8, "binningY", 8, "binningT", 524288, "accumulation", 0, "readTimeout", 1000)});
 
-        /**
-         * Instantiate device without device server so the device pointer
-         * is returned and accessible for use with googlemock
-         *
-         * Because some features are not fully supported in this case, the device under
-         * test will behave differently compared to one instantiated within a device server
-         *
-         * Known limitations of the unit test device
-         *
-         *   - It does not receive time ticks since the device server calls slotTimeTick directly
-         *     (which is not exposed as a slot...)
-         *   - onTimeTick(tracinId, seco, frac, period) will never get called
-         *   - onTimeUpdate will never get called
-         */
-        // instantiate the device to be tested
-        // karabo::core::Device::Pointer baseDevice;
-        // baseDevice = instantiateAndGetPointer("SurfaceConceptDelayLineDetector", TEST_DEVICE_ID, devCfg);
-        // cast the Device::Pointer to the derived class Pointer
-        // deviceUnderTest = std::dynamic_pointer_cast<karabo::SurfaceConceptDelayLineDetector>(baseDevice);
-
-        /**
-         * Instantiate device inside a device server
-         *
-         * Recommended method if not using googletest/googlemock expectations
-         */
-        // instantiate the device to be tested
         instantiateWithDeviceServer("SurfaceConceptDelayLineDetector", TEST_DEVICE_ID, devCfg);
-
-        /**
-         * Add default expectations for this test fixture here
-         */
     }
 
     void TearDown() override {
-        /**
-         * Shutdown the device
-         */
-        // test the preDestruction() hook
+        // A failed acquisition assertion may leave the device acquiring.
+        const auto state = m_deviceCli->get<karabo::data::State>(TEST_DEVICE_ID, "state");
+        if (state == karabo::data::State::ACQUIRING) {
+            m_deviceCli->execute(TEST_DEVICE_ID, "stop");
+        }
         m_deviceCli->execute(TEST_DEVICE_ID, "slotKillDevice");
-        // test device class destruction
-        deviceUnderTest.reset();
     }
 
-    karabo::SurfaceConceptDelayLineDetector::Pointer deviceUnderTest;
+    testing::AssertionResult waitForState(const karabo::data::State& expected,
+                                         std::chrono::seconds timeout = std::chrono::seconds(5)) {
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        karabo::data::Hash config;
+        do {
+            config = m_deviceCli->get(TEST_DEVICE_ID);
+            const auto state = karabo::data::State::fromString(config.get<std::string>("state"));
+            if (state == expected) return testing::AssertionSuccess();
+            if (state == karabo::data::State::ERROR) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        } while (std::chrono::steady_clock::now() < deadline);
+        return testing::AssertionFailure() << "Expected " << expected << ", got "
+                                           << karabo::data::State::fromString(config.get<std::string>("state"))
+                                           << ": " << config.get<std::string>("status");
+    }
 };
 
 
@@ -105,4 +88,32 @@ TEST_F(SurfaceConceptDelayLineDetectorDefaultCfg, testDeviceInstantiation) {
     std::cout << std::endl;
 
     ASSERT_STREQ(cls.c_str(), "SurfaceConceptDelayLineDetector");
+}
+
+TEST_F(SurfaceConceptDelayLineDetectorDefaultCfg, testStartAcquisition) {
+    using namespace karabo::util;
+    using namespace karabo::data;
+    ASSERT_TRUE(waitForState(State::OFF));
+    ASSERT_NO_THROW(m_deviceCli->execute(TEST_DEVICE_ID, "initTDC"));
+    ASSERT_TRUE(waitForState(State::ON));
+    EXPECT_EQ(m_deviceCli->get<std::string>(TEST_DEVICE_ID, "status"), "TDC initialized");
+
+    // Statistics and DAQ output require advancing train IDs. Seed the test
+    // server's clock so it can extrapolate IDs without an external time server.
+    const Epochstamp now;
+    m_deviceSrv->request(DEVICE_SERVER_ID, "slotTimeTick", 1ull, now.getSeconds(),
+                         now.getFractionalSeconds(), 100000ull)
+          .timeout(DEV_CLI_TIMEOUT_SEC * 1000).receive();
+
+    // Start ten one-second exposures and observe both state transitions.
+    ASSERT_NO_THROW(m_deviceCli->execute(TEST_DEVICE_ID, "start"));
+    ASSERT_TRUE(waitForState(State::ACQUIRING));
+    ASSERT_TRUE(waitForState(State::ON, std::chrono::seconds(30)));
+
+    const Hash result = m_deviceCli->get(TEST_DEVICE_ID);
+    EXPECT_EQ(result.get<unsigned int>("numMeasurementsDone"), 10u);
+    EXPECT_GT(result.get<double>("stats.ratio"), 0.5);
+    EXPECT_NEAR(result.get<double>("stats.binSize"), 0.00686, 0.0001);
+    ASSERT_NO_THROW(m_deviceCli->execute(TEST_DEVICE_ID, "deinitTDC"));
+    ASSERT_TRUE(waitForState(State::OFF));
 }

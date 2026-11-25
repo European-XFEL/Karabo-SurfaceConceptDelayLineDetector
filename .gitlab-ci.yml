@@ -1,14 +1,16 @@
-# This file is intended to be used together with Karabo:
-#
-# http://www.karabo.eu
-#
-# IF YOU REQUIRE ANY LICENSING AND COPYRIGHT TERMS, PLEASE ADD THEM HERE.
-# Karabo itself is licensed under the terms of the MPL 2.0 license.
-
-variables:
-  USE_LINT: "true"
-
 include:
   - project: karabo/gitlabci
     file: .cpp-ci.yml
     ref: main
+  - project: karabo/gitlabci
+    file: .cpp-package.yml
+    ref: main
+  - project: karabo/gitlabci
+    file: .mirror-device.yml
+    ref: main
+
+cpptest:
+   parallel:
+     matrix:
+       - ARCH_TAG:   ["ubuntu-24-003","redhat-9-007"]
+         KARABO_TAG: ["latest_build"]
