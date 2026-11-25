@@ -43,6 +43,13 @@ elif command -v nproc &> /dev/null; then
     BUILD_OPT="--build . -j${NPROC}"
 fi
 
+echo "Copying config and correction files to $KARABO/var/data"
+cp config/* $KARABO/var/data
+echo 'done'
+
+echo "Copying simulation data to /tmp/"
+cp data/bulk.txt /tmp/
+echo 'done'
 
 safeRunCommand cmake \
     -DCMAKE_BUILD_TYPE=$1 \

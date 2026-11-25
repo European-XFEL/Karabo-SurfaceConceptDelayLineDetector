@@ -1,95 +1,91 @@
 /*
- * Author: karpicsi
- *
- * Created on November 23, 2026, 08:21 AM
- * from template 'minimal cpp' of Karabo 3.0.13
- *
- * This file is intended to be used together with Karabo:
- *
- * http://www.karabo.eu
- *
- * IF YOU REQUIRE ANY LICENSING AND COPYRIGHT TERMS, PLEASE ADD THEM HERE.
- * Karabo itself is licensed under the terms of the MPL 2.0 license.
+ * Copyright (C) European XFEL GmbH Schenefeld. All rights reserved.
  */
 
 #ifndef SURFACECONCEPTDELAYLINEDETECTOR_HH
 #define SURFACECONCEPTDELAYLINEDETECTOR_HH
 
+#include <functional>
+#include <thread>
 #include "karabo/core/Device.hh"
-#include "karabo/data/schema/Configurator.hh"
-#include "karabo/data/types/Hash.hh"
-#include "karabo/data/types/Schema.hh"
-#include "version.hh" // provides SURFACECONCEPTDELAYLINEDETECTOR_PACKAGE_VERSION
+#include <karabo/karabo.hpp>
+#include "sctdc/scTDC.h"
+#include "sctdc/scTDC_error_codes.h"
+#include "version.hh"
 
 
 namespace karabo {
 
+    static unsigned int SIMULATION_MODE_BUFFER_SIZE = 90000; 
+
     class SurfaceConceptDelayLineDetector final : public karabo::core::Device {
        public:
-        // Add reflection information and Karabo framework compatibility to
-        // this class.
         KARABO_CLASSINFO(SurfaceConceptDelayLineDetector, "SurfaceConceptDelayLineDetector", SURFACECONCEPTDELAYLINEDETECTOR_PACKAGE_VERSION)
+        KARABO_CONFIGURATION_BASE_CLASS
 
-        /**
-         * @brief Necessary method as part of the factory/configuration system
-         *
-         * @param expected Will contain a description of expected parameters
-         * for a device of this class.
-         */
         static void expectedParameters(karabo::data::Schema& expected);
+        virtual void preDestruction() override;
 
-        /**
-         * @brief Constructs a device with the initial configuration given by a
-         * Hash.
-         *
-         * @param config the initial device configuration.
-         *
-         * If this class is constructed using the configuration system, the
-         * Hash object will already have been validated using the resulting
-         * schema of the expectedParameters function.
-         */
-        explicit SurfaceConceptDelayLineDetector(const karabo::data::Hash& config);
+        SurfaceConceptDelayLineDetector(const karabo::data::Hash& config);
 
-        /**
-         * @brief Called in case the device gets killed.
-         */
         virtual ~SurfaceConceptDelayLineDetector();
 
-        /**
-         * @brief Acts as a hook and is called after an reconfiguration request
-         * was received, but BEFORE the reconfiguration request is actually
-         * merged into this device's state.
-         *
-         * @param incomingReconfiguration The reconfiguration information as
-         * triggered externally. You can change the content of this Hash before
-         * it is merged into the device's current state.
-         *
-         * @note (a) The incomingReconfiguration was validated before
-         *       (b) If you do not need to handle the reconfigured data, there
-         *           is no need to implement this function. The reconfiguration
-         *           will automatically be applied to the current state.
-         *
-         */
-        virtual void preReconfigure(karabo::data::Hash& incomingReconfiguration) override;
+       protected:
+        int m_dd;         // device descriptor
+        int m_pd_user_cb; // user callback pipe id
 
-        /**
-         * @brief Acts as a hook and is called after an reconfiguration request
-         * was received, and AFTER this reconfiguration request got merged into
-         * this device's current state.
-         *
-         * @note You may access any (updated or not) parameters using the usual
-         * getters and setters:
-         *
-         * @code
-         * int i = get<int>("myParam");
-         * @endcode
-         */
-        virtual void postReconfigure() override;
+        unsigned int m_buffer_size;
+        bool m_is_time_resolved = false;
+        char error_description[ERRSTRLEN];
+        size_t m_offset = 0;
+        karabo::data::Timestamp m_last_time_stamp;
+        bool m_write_stats = false;
+
+        std::vector<unsigned short> m_vec_x;
+        std::vector<unsigned short> m_vec_y;
+        std::vector<unsigned long long> m_vec_t;
+        std::vector<unsigned> m_vec_channel;
+        std::vector<unsigned> m_vec_subdevice;
+        std::vector<unsigned long long> m_vec_pulse_id;
+        std::vector<unsigned long long> m_vec_pulse_id_subdevice_0;
+        std::vector<unsigned long long> m_vec_pulse_id_subdevice_1;
+
 
        private:
+        void requestScene(const karabo::data::Hash&);
         void initialize();
+        void initTDC();
+        void deinitTDC();
+        void start();
+        void stop();
+        void reset();
+        void clearIntegratedMeas();
 
-    }; // class SurfaceConceptDelayLineDetector
+        unsigned m_measurement_counter;
+        unsigned m_integrated_meas;
+        bool m_acquire_flag;
+        std::vector<int>m_pipe_ids;
+        std::vector<double> m_tdc_image;
+        std::vector<double> m_tdc_histo;
+        std::unique_ptr<sc_pipe_callbacks> pipe_callbacks;
+
+        static void _s_on_end_of_measurement(void*);
+        static void _s_on_dld_event(void*, const struct sc_DldEvent* const, size_t);
+        static void _s_on_statistics(void*, const struct statistics_t*);
+
+        void on_end_of_measurement();
+        void on_dld_event(const struct sc_DldEvent* const, size_t);
+        void on_statistics(const struct statistics_t*);
+        int start_measurement(int);
+        int wait_device_ready();
+        void stop_measurement();
+        void acquire_thread();
+        void write_daq_output();
+        void write_pipe_output(double tdc_binsize);
+        void handle_error(int);
+        void close_pipes();
+
+    };
 
 } // namespace karabo
 

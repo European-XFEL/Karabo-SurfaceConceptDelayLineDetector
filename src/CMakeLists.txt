@@ -1,9 +1,4 @@
-# This file is intended to be used together with Karabo:
-#
-# http://www.karabo.eu
-#
-# IF YOU REQUIRE ANY LICENSING AND COPYRIGHT TERMS, PLEASE ADD THEM HERE.
-# Karabo itself is licensed under the terms of the MPL 2.0 license.
+# Copyright (C) European XFEL GmbH Schenefeld. All rights reserved.
 add_library (
     ${CMAKE_PROJECT_NAME} SHARED
 )
@@ -36,6 +31,8 @@ target_link_libraries(
     PUBLIC
     Threads::Threads
     ${KARABO_LIB_TARGET_NAME}
+    #scTDC
+    $ENV{KARABO}/extern/lib/libscTDC.so
 )
 
 # Finds Git - it will be used by the custom command that generates version.hh
@@ -71,7 +68,11 @@ add_dependencies(${CMAKE_PROJECT_NAME} UpdateVersionHeader)
 
 if (BUILD_TESTS)
 
-    enable_testing()
+    # Keep simulation tests independent of installation and /tmp/bulk.txt.
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../config/tdc_gpx3_sim.ini" SIMULATION_CONFIG)
+    string(REPLACE "/tmp/bulk.txt" "${CMAKE_CURRENT_SOURCE_DIR}/../data/bulk.txt"
+           SIMULATION_CONFIG "${SIMULATION_CONFIG}")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/tdc_gpx3_sim.ini" "${SIMULATION_CONFIG}")
 
     add_executable(
        test-${CMAKE_PROJECT_NAME}
@@ -81,7 +82,8 @@ if (BUILD_TESTS)
 
     )
 
-    pkg_check_modules(GTEST IMPORTED_TARGET gtest)
+    include("../cmake/find_dep.cmake")
+    find_dep(gtest gtest)
 
     target_compile_options(
         test-${CMAKE_PROJECT_NAME}
@@ -93,10 +95,12 @@ if (BUILD_TESTS)
         PRIVATE
         Threads::Threads
         ${CMAKE_PROJECT_NAME}
-        ${KARABO_LIB_TARGET_NAME}
-        ${GTEST_LINK_LIBRARIES}
+        ${KARABO_LIB}
+        ${gtest_LIB}
+        $ENV{KARABO}/extern/lib/libscTDC.so
     )
 
     add_test(NAME ${CMAKE_PROJECT_NAME}Tests COMMAND test-${CMAKE_PROJECT_NAME})
+    set_tests_properties(${CMAKE_PROJECT_NAME}Tests PROPERTIES TIMEOUT 60)
 
 endif()

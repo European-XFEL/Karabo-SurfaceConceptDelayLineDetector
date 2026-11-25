@@ -1,15 +1,5 @@
 /*
- * Author: karpicsi
- *
- * Created on November 23, 2026, 08:21 AM
- * from template 'minimal cpp' of Karabo 3.0.13
- *
- * This file is intended to be used together with Karabo:
- *
- * http://www.karabo.eu
- *
- * IF YOU REQUIRE ANY LICENSING AND COPYRIGHT TERMS, PLEASE ADD THEM HERE.
- * Karabo itself is licensed under the terms of the MPL 2.0 license.
+ * Copyright (c) European XFEL GmbH Schenefeld. All rights reserved.
  */
 
 #ifndef TESTRUNNER_HH
@@ -22,12 +12,12 @@
 
 #include "karabo/core/DeviceClient.hh"
 #include "karabo/core/DeviceServer.hh"
-#include "karabo/data/types/Hash.hh"
 #include "karabo/net/EventLoop.hh"
+#include "karabo/data/types/Hash.hh"
 #include "karabo/util/PluginLoader.hh"
 
 #define DEVICE_SERVER_ID "testDeviceSrvCpp"
-#define LOG_PRIORITY "FATAL" // Can also be "DEBUG", "INFO" or "ERROR"
+#define LOG_PRIORITY "ERROR" // Can also be "DEBUG", "INFO" or "ERROR"
 
 #define DEV_CLI_TIMEOUT_SEC 2
 
@@ -46,14 +36,15 @@ class KaraboDeviceFixture : public testing::Test {
 
     // instantiate an instance of the classID (with the devCfg configuration hash)
     // and return the Device::Pointer for that instance
-    karabo::core::Device::Pointer instantiateAndGetPointer(const std::string& classId, const std::string& instanceId,
-                                                           const karabo::data::Hash& devCfg);
+    karabo::core::Device::Pointer instantiateAndGetPointer(const std::string& classId,
+                                                               const std::string& instanceId,
+                                                               const karabo::data::Hash& devCfg);
     // create a device server and ask it to instantiate the classID (with the devCfg
     // configuration hash)
     void instantiateWithDeviceServer(const std::string& classId, const std::string& instanceId,
                                      const karabo::data::Hash& devCfg);
 
-    std::jthread m_eventLoopThread;
+    std::thread m_eventLoopThread;
     karabo::core::DeviceServer::Pointer m_deviceSrv;
     karabo::core::DeviceClient::Pointer m_deviceCli;
 };
